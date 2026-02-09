@@ -7,6 +7,11 @@ from PyPDF2 import PdfReader
 import io
 import uuid
 from typing import List, Dict, Any
+from docx import Document
+from ebooklib import epub
+from ebooklib.utils import debug
+import zipfile
+import xml.etree.ElementTree as ET
 
 class ExtendedCosdataClient(Client):
     """
@@ -46,6 +51,93 @@ class ExtendedCosdataClient(Client):
                  return Collection(self, name)
              raise Exception(f"Failed to create collection: {response.text}")
         return Collection(self, name)
+
+class DocumentParser:
+    """
+    Unified document parser for PDF, DOCX, TXT, and EPUB files.
+    """
+    
+    @staticmethod
+    def extract_text(file_obj: io.BytesIO, filename: str) -> str:
+        """
+        Extract text from various document formats.
+        """
+        file_extension = filename.lower().split('.')[-1]
+        
+        try:
+            if file_extension == 'pdf':
+                return DocumentParser._extract_pdf_text(file_obj)
+            elif file_extension == 'docx':
+                return DocumentParser._extract_docx_text(file_obj)
+            elif file_extension == 'txt':
+                return DocumentParser._extract_txt_text(file_obj)
+            elif file_extension == 'epub':
+                return DocumentParser._extract_epub_text(file_obj)
+            else:
+                raise ValueError(f"Unsupported file format: {file_extension}")
+        except Exception as e:
+            print(f"Error extracting text from {filename}: {e}")
+            raise e
+    
+    @staticmethod
+    def _extract_pdf_text(file_obj: io.BytesIO) -> str:
+        """Extract text from PDF using PyPDF2."""
+        text = ""
+        reader = PdfReader(file_obj)
+        for page in reader.pages:
+            text += page.extract_text() + "\n"
+        return text
+    
+    @staticmethod
+    def _extract_docx_text(file_obj: io.BytesIO) -> str:
+        """Extract text from DOCX using python-docx."""
+        text = ""
+        # Save to temporary file and load with docx
+        import tempfile
+        with tempfile.NamedTemporaryFile(delete=False, suffix='.docx') as tmp:
+            tmp.write(file_obj.read())
+            tmp.flush()
+            
+            doc = Document(tmp.name)
+            for paragraph in doc.paragraphs:
+                text += paragraph.text + "\n"
+            
+            # Extract text from tables
+            for table in doc.tables:
+                for row in table.rows:
+                    for cell in row.cells:
+                        text += cell.text + " "
+                    text += "\n"
+            
+            return text
+    
+    @staticmethod
+    def _extract_txt_text(file_obj: io.BytesIO) -> str:
+        """Extract text from plain text file."""
+        file_obj.seek(0)
+        text = file_obj.read().decode('utf-8', errors='ignore')
+        return text
+    
+    @staticmethod
+    def _extract_epub_text(file_obj: io.BytesIO) -> str:
+        """Extract text from EPUB using ebooklib."""
+        text = ""
+        import tempfile
+        with tempfile.NamedTemporaryFile(delete=False, suffix='.epub') as tmp:
+            tmp.write(file_obj.read())
+            tmp.flush()
+            
+            book = epub.read_epub(tmp.name)
+            for item in book.get_items():
+                if item.get_type() == epub.ITEM_DOCUMENT:
+                    # Extract text from HTML/XHTML content
+                    content = item.get_content().decode('utf-8', errors='ignore')
+                    # Simple HTML tag removal
+                    import re
+                    content = re.sub(r'<[^>]+>', '', content)
+                    text += content + "\n"
+            
+            return text
 
 class LocalRAG:
     """
@@ -97,14 +189,11 @@ class LocalRAG:
         
         # We could create sparse index if we had sparse vectors, but we'll stick to Hybrid = Dense + Text for now.
 
-    def ingest(self, file_obj: io.BytesIO, filename: str) -> int:
-        text = ""
+    def ingest(self, file_obj: io.BytesIO, filename: str) -> tuple[int, list[str]]:
         try:
-            reader = PdfReader(file_obj)
-            for page in reader.pages:
-                text += page.extract_text() + "\n"
+            text = DocumentParser.extract_text(file_obj, filename)
         except Exception as e:
-            print(f"Error reading PDF: {e}")
+            print(f"Error reading document: {e}")
             raise e
 
         chunk_size = 512

@@ -4,3 +4,5 @@ ollama
 pypdf2
 sentence-transformers
 numpy
+python-docx
+ebooklib

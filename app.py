@@ -19,9 +19,9 @@ if "messages" not in st.session_state:
 # Sidebar
 with st.sidebar:
     st.title("LocalVaultQA 🔐")
-    st.markdown("Run specific local RAG with **Ollama** + **Cosdata**.")
+    st.markdown("Run specific local RAG with **Ollama** + **Cosdata**.\n\n**Supported formats:** PDF, DOCX, TXT, EPUB")
     
-    uploaded_file = st.file_uploader("Upload PDF / Doc", type=["pdf"])
+    uploaded_file = st.file_uploader("Upload Document", type=["pdf", "docx", "txt", "epub"])
     
     if st.button("Index Docs") and uploaded_file:
         with st.spinner("Indexing..."):
